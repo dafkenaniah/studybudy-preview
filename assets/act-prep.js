@@ -1,3 +1,5 @@
+import { mountCalculator } from "./online-test-widgets.js";
+
 const root = document.querySelector("#act-prep");
 const preview = document.body.hasAttribute("data-preview");
 const endpoint = new URL("../api/act-prep", import.meta.url);
@@ -72,15 +74,22 @@ function menu() {
     `<p>Unlock the full pack and online battles with one purchase of ${data.price.toLocaleString()} credits.</p>
       ${button(`Unlock for ${data.price.toLocaleString()} credits`, "purchase", 'class="primary"')}`;
   root.innerHTML = `<section class="surface"><h2>${preview ? "Free sample" : "Practice and battles"}</h2>${access}
+    ${data.custom?.length ? `<h3>Your reinforcement courses</h3><ul>${data.custom.map(({ id, section, skills }) =>
+      `<li><a href="../?card-battle=${encodeURIComponent(id)}">Play ${escape(section)} vs AI</a> · ${skills.map(escape).join(", ")}</li>`).join("")}</ul>` : ""}
     <p class="act-prep-status" role="status" data-status></p></section>
     <div class="feature-grid">${Object.entries(data.sections).map(([name, section]) =>
       `<article><h2>${name}${name === "Science" ? " (optional)" : ""}</h2>
-        <p>${section.questions.length} original questions in this drill.</p>
+        <p>${section.questions.length} original questions in this drill. The full ACT section has ${section.count} questions in ${section.minutes} minutes.</p>
+        ${name === "Math" ? "<p>Scientific calculator available.</p>" : ""}
         <div class="actions">${button("Practice", "start", `class="primary" data-section="${name}"`)}
-        ${button("Timed drill", "start", `data-timed data-section="${name}"`)}</div></article>`).join("")}</div>`;
+        ${button("Timed drill", "start", `data-timed data-section="${name}"`)}</div></article>`).join("")}
+        <article><h2>Writing (optional)</h2><p>One essay in 40 minutes. Use the official prompts and scoring examples to practice.</p>
+          <a class="button" href="https://www.act.org/content/act/en/products-and-services/the-act/test-preparation/writing-sample-essays.html">Open Writing practice</a></article>
+    </div>${!preview && data.signed_in ? '<p><a href="../?act-import=1">Import an official ACT practice section into Studybudy</a></p>' : ""}`;
 }
 
 function run() {
+  const existingCalculator = root.querySelector("[data-calculator]");
   const [skill, , prompt, choices, correct, explanation] = question();
   const locked = state.checked[state.position] === true;
   const cursor = state.position;
@@ -102,7 +111,13 @@ function run() {
       ${button("Next", "select", `data-number="${cursor + 1}" ${cursor === questionIDs().length - 1 ? "disabled" : ""}`)}
       ${state.ends || locked ? "" : button("Grade and lock answer", "grade", answer === null ? "disabled" : "")}
       ${button("Submit drill", "submit", 'class="primary"')}
-      ${button("Save and exit", "exit")}</div></section>`;
+      ${button("Save and exit", "exit")}</div>
+    ${state.section === "Math" ? '<details data-calculator><summary>Scientific calculator</summary><div></div></details>' : ""}</section>`;
+  if (state.section === "Math") {
+    const calculator = root.querySelector("[data-calculator]");
+    if (existingCalculator) calculator.replaceWith(existingCalculator);
+    else mountCalculator(calculator.firstElementChild.nextElementSibling, "scientific");
+  }
   updateClock();
 }
 
@@ -124,6 +139,10 @@ function results() {
         <details><summary>Answer and explanation</summary><p>${letter(correct)}. ${escape(choices[correct])}</p><p>${escape(explanation)}</p></details></article>`).join("")}
     <div class="actions">${missed.length ? button("Retry missed questions", "retry", `data-indices="${missed.map(({ id }) => id).join(",")}"`) : ""}
       ${button("Choose another section", "menu", 'class="primary"')}</div>
+    ${missed.length && data.unlocked && data.reinforcement_price != null ? `<div class="act-prep-actions">
+      <h3>Reinforce your misses in a solo battle</h3><p>Build a course with new questions on the skills you missed and play against AI.</p>
+      ${button(`Build for ${data.reinforcement_price.toLocaleString()} credits`, "reinforce")}
+      <p class="act-prep-status" data-status role="status"></p></div>` : ""}
     <p><a href="${official}">More practice and explanations from ACT</a></p></section>`;
 }
 
@@ -153,7 +172,7 @@ function render() {
 
 function start(section, timed, indices = data.sections[section].questions.map((_, i) => i)) {
   const drill = data.sections[section];
-  state = { section, position: 0, finished: false, indices, answers: indices.map(() => null),
+  state = { section, position: 0, finished: false, indices, attempt: crypto.randomUUID(), answers: indices.map(() => null),
     checked: indices.map(() => false),
     ends: timed ? Date.now() + Math.round(60000 * drill.minutes * indices.length / drill.count) : null };
   save();
@@ -174,6 +193,8 @@ root.addEventListener("change", (event) => {
     return;
   }
   state.answers[state.position] = Number(event.target.value);
+  root.querySelector(`[data-act="select"][data-number="${state.position}"]`)
+    ?.setAttribute("aria-label", `Question ${state.position + 1}, answered`);
   const grade = root.querySelector('[data-act="grade"]');
   if (grade) grade.disabled = false;
   save();
@@ -201,7 +222,7 @@ root.addEventListener("click", async (event) => {
   if (action === "retry") start(state.section, false, control.dataset.indices.split(",").map(Number));
   if (action === "resume" || action === "exit") { state.exited = action === "exit"; save(); render(); }
   if (action === "menu" || (action === "discard" && confirm("Discard this drill?"))) { state = null; save(); render(); }
-  if (!["purchase", "pool", "create", "join", "copy"].includes(action)) return;
+  if (!["purchase", "pool", "create", "join", "copy", "reinforce"].includes(action)) return;
   control.disabled = true;
   try {
     if (action === "purchase") {
@@ -210,6 +231,13 @@ root.addEventListener("click", async (event) => {
       key = `studybudy:act-prep:v1:${data.storage_key}`;
       render();
       if (invite) showStatus("Access unlocked. Select Accept private invite to join.");
+    } else if (action === "reinforce") {
+      if (!confirm(`Spend ${data.reinforcement_price.toLocaleString()} credits on a private reinforcement course?`)) return;
+      if (!state.attempt) { state.attempt = crypto.randomUUID(); save(); }
+      const result = await api("/reinforcement", "POST", { attempt: state.attempt, section: state.section,
+        indices: state.indices, answers: state.answers, price: data.reinforcement_price });
+      control.textContent = "Open your reinforcement course";
+      location.href = `../?card-battle=${encodeURIComponent(result.id)}`;
     } else if (action === "copy") {
       const link = new URL(location.href);
       link.search = "";
@@ -242,3 +270,4 @@ async function initialize() {
 }
 
 void initialize();
+

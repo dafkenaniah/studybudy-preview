@@ -1,0 +1,177 @@
+.online-test-widget {
+  box-sizing: border-box;
+  min-width: 0;
+  color: var(--ink, #172e27);
+  background: var(--paper, #fff);
+  border: 1px solid var(--line, #d7e1d9);
+  border-radius: 0.7rem;
+}
+
+.online-test-widget :where(button, input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line, #d7e1d9);
+  border-radius: 0.45rem;
+  background: var(--paper, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.online-test-widget button {
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.online-test-widget button:hover:not(:disabled) {
+  border-color: var(--green, #165d49);
+}
+
+.online-test-widget button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.online-test-widget :where(button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--green, #165d49);
+  outline-offset: 2px;
+}
+
+.online-test-widget [hidden] {
+  display: none;
+}
+
+.online-test-widget-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  font-weight: 650;
+}
+
+.online-test-widget-field :where(input, select, textarea) {
+  width: 100%;
+  font-weight: 400;
+}
+
+.online-test-widget-option {
+  grid-template-columns: auto minmax(0, max-content);
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.online-test-calculator {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 23rem;
+  padding: 0.75rem;
+}
+
+.online-test-calculator-display {
+  font-family: ui-monospace, monospace;
+  text-align: right;
+}
+
+.online-test-calculator-display[aria-invalid="true"] {
+  border-color: var(--bad, #882f28);
+}
+
+.online-test-calculator-status {
+  margin: 0;
+}
+
+.online-test-calculator-status:not(.online-test-calculator-error) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.online-test-calculator-error {
+  color: var(--bad, #882f28);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.online-test-calculator-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.online-test-calculator-keys button {
+  padding-inline: 0.15rem;
+  font-size: 0.95rem;
+}
+
+.online-test-calculator-keys [data-calc-key="equals"] {
+  color: #fff;
+  background: var(--green, #165d49);
+  border-color: var(--green, #165d49);
+}
+
+.online-test-work > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.65rem 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.online-test-work-body {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0 0.8rem 0.8rem;
+}
+
+.online-test-work-text textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.online-test-work-pencil {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.online-test-work-hint {
+  margin: 0;
+  color: var(--muted, #526760);
+  font-size: 0.9rem;
+}
+
+.online-test-work-hint:empty {
+  position: absolute;
+}
+
+.online-test-work-pad {
+  overflow: hidden;
+  border: 1px solid var(--line, #d7e1d9);
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.online-test-work-pad canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.online-test-work:has(textarea:not([readonly])) canvas {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.online-test-work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
