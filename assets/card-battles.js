@@ -109,6 +109,7 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     return `<details class="cb-guide"><summary>How to play</summary><ul>
       <li>Draw a question each turn. A correct answer lets you strike, guard, or summon. Stronger creatures unlock at 3, 6, and 10 correct answers.</li>
       <li>Each question gives you ${rules.question_seconds} seconds. Correct answers on your turn earn a critical hit chance on your next basic attack. ${rules.critical_tiers.map(([seconds, chance]) => `${chance}% within ${seconds} seconds`).join(", ")}. A critical hit adds up to ${rules.critical_max_bonus} damage before defenses.</li>
+      <li>Use the number keys to select answer choices while the question is focused.</li>
       <li>Featured species can evolve at 4, 7, 11, or 14 correct answers. Correct challenge and defense answers count. Evolving a creature on your field uses your command and grants +1 attack and +2 health.</li>
       <li>Each species gets one signature strike per duel. Use it right away or save it for the stronger evolved form.</li>
       <li>Every evolved creature gains an ability that recharges after ${rules.mastery_recharge} more correct answers. Use question abilities before locking your answer, or choose a combat ability after a correct answer.</li>
@@ -470,8 +471,8 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       ${swapOptions(player, canSummon)}
       <div class="cb-actions cb-defense-actions">${button("Guard", "guard", "", {
         disabled: !match.guard_available,
-        tip: match.guard_available ? `Answer a hard question to gain ${rules.guard_shield} shield against life damage.` :
-          "Guard needs a different hard question from your course.",
+        tip: match.guard_available ? `Answer one of the hardest available questions to gain ${rules.guard_shield} shield against life damage.` :
+          "Guard needs a different question from your course.",
       })}
       ${player.defense_cards && !player.trap_armed ? button("Set defense face down", "arm", "", { tip: "Spend one defense card. Answer a question when attacked to block some or all of the strike." }) : ""}
       ${player.support && !player.used_support ? button(`Play ${cardName(player.support)}`, "support", "", { tip: `${rules.support[player.support].effect}. You can still choose a command.` }) : ""}
@@ -922,6 +923,16 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
         soloOnly ? "End this battle?" : "End this battle for both players?";
       if (window.confirm(prompt)) interact(send(action));
     } else interact(send(action));
+  }, { signal: controller.signal });
+
+  element.addEventListener("keydown", (event) => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || !/^[1-8]$/.test(event.key)) return;
+    const form = event.target.closest("[data-battle-question]");
+    const choice = form?.querySelector(`input[name="answer"][value="${Number(event.key) - 1}"]`);
+    if (!choice || choice.matches(":disabled")) return;
+    event.preventDefault();
+    choice.click();
+    choice.focus({ preventScroll: true });
   }, { signal: controller.signal });
 
   element.addEventListener("change", (event) => {
