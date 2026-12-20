@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Play Studybudy’s study games with sample questions and explore classroom demos.">
+  <title>Studybudy Preview</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/preview.css">
+  <link rel="stylesheet" href="assets/game-screen.css">
+  <script src="assets/tooltips.js" defer></script>
+  <script type="module" src="assets/preview.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <a href="./" class="brand"><span class="brand-mark" aria-hidden="true"></span>Studybudy</a>
+      <nav aria-label="Main">
+        <a href="./#play">Play</a>
+        <a href="assets/act-prep.html">ACT Prep</a>
+        <a href="./#demos">Demos</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell" id="preview">
+    <section class="landing-hero">
+      <div class="landing-copy">
+        <h1>Put what you know <em>into play.</em></h1>
+        <p>Try the study arcade with sample questions. Play solo and pick up where you left off on this browser.</p>
+        <div class="actions">
+          <a class="button primary" href="?card-battle=demo">Play Knowledge Is Power</a>
+          <a class="button" href="#demos">Watch demos</a>
+        </div>
+      </div>
+      <figure class="landing-photo">
+        <img src="assets/media/card-battle-demo.webp" width="960" height="540" alt="Lantern Lynx on the Knowledge Is Power battlefield">
+      </figure>
+    </section>
+    <section id="play" class="demo-section">
+      <h2>Play the preview</h2>
+      <div class="feature-grid preview-features">
+        <article><h3>Starfighter</h3><p>Fly through enemy patrols and shoot the right answers to destroy the flagship.</p><a class="button" href="?play=starfighter">Fly Starfighter</a></article>
+        <article><h3>Signal Run</h3><p>Explore five worlds and earn power-ups from question crystals before each boss fight.</p><a class="button" href="?play=signal-run">Play Signal Run</a></article>
+        <article><h3>Recall arcade</h3><p>Practice the same topics with Topic Grid, Recall Ladder, and Flashcards.</p><a class="button" href="?play=recall">Open the arcade</a></article>
+        <article><h3>ACT Prep</h3><p>Try original English, Math, Reading, and Science questions with pacing and review by skill.</p><a class="button" href="assets/act-prep.html">Start ACT Prep</a></article>
+      </div>
+    </section>
+    <section id="demos" class="demo-section">
+      <h2>See Studybudy in action</h2>
+      <p class="subtle">Accounts, uploads, purchases and live multiplayer require the full app. The videos show those features with sample data.</p>
+      <div class="demo-grid">
+        <article class="surface">
+          <h3 id="battle-demo">Knowledge Is Power</h3><p>Answer questions, evolve creatures, and see how classroom duels work.</p>
+          <video controls playsinline preload="none" poster="assets/media/card-battle-demo.webp" aria-labelledby="battle-demo">
+            <source src="assets/media/card-battle-demo.mp4" type="video/mp4">
+            <track kind="captions" src="assets/media/card-battle-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </article>
+        <article class="surface">
+          <h3 id="flight-demo">From syllabus to Starfighter</h3><p>See the syllabus upload, flight controls, and feedback after a mission.</p>
+          <video controls playsinline preload="none" poster="assets/media/studybudy-demo.webp" aria-labelledby="flight-demo">
+            <source src="assets/media/studybudy-demo.mp4" type="video/mp4">
+            <track kind="captions" src="assets/media/studybudy-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </article>
+        <article class="surface">
+          <h3 id="arcade-demo">Study arcade</h3><p>See course questions power up Signal Run and change the stakes in Exam Arena.</p>
+          <video controls playsinline preload="none" poster="assets/media/arcade-demo.webp" aria-labelledby="arcade-demo">
+            <source src="assets/media/arcade-demo.mp4" type="video/mp4">
+            <track kind="captions" src="assets/media/arcade-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </article>
+        <article class="surface">
+          <h3 id="teacher-demo">Teacher workspace</h3><p>Build a classroom module, review results, and run assessments online or on paper.</p>
+          <video controls playsinline preload="none" poster="assets/media/teacher-demo.webp" aria-labelledby="teacher-demo">
+            <source src="assets/media/teacher-demo.mp4" type="video/mp4">
+            <track kind="captions" src="assets/media/teacher-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </article>
+        <article class="surface">
+          <h3 id="district-demo">District rollout</h3><p>Explore district plans, teacher access, and textbook upload checkpoints.</p>
+          <video controls playsinline preload="none" poster="assets/media/district-demo.webp" aria-labelledby="district-demo">
+            <source src="assets/media/district-demo.mp4" type="video/mp4">
+            <track kind="captions" src="assets/media/district-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="shell footer"><span>© 2026 N Da Rain Technologies LLC.</span><span>Studybudy public preview</span></footer>
+</body>
+</html>

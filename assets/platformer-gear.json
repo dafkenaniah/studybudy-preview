@@ -1,0 +1,15 @@
+{
+  "characters": [
+    {"id": "scout", "name": "Prism Scout", "training": 0, "perk": "Balanced movement and fire."},
+    {"id": "relay", "name": "Relay Runner", "training": 1, "perk": "Fires faster and starts each route with a Pulse Coil.", "route": "Night Freight"},
+    {"id": "kestrel", "name": "Ember Kestrel", "training": 2, "perk": "Can jump again in midair and starts each route with a Clock Shard.", "route": "Cinder Observatory"}
+  ],
+  "accessories": [
+    {"id": "none", "name": "No accessory", "clears": 0},
+    {"id": "crown", "name": "Quartz Crown", "clears": 1},
+    {"id": "scarf", "name": "Copper Scarf", "clears": 2},
+    {"id": "fins", "name": "Tide Fins", "clears": 3},
+    {"id": "lantern", "name": "Cinder Lantern", "clears": 4},
+    {"id": "halo", "name": "Signal Halo", "clears": 5}
+  ]
+}

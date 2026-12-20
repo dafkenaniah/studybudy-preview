@@ -1,0 +1,13 @@
+.act-prep-actions, .act-prep-resources { margin-block: 1rem; }
+.act-prep-passage { white-space: pre-wrap; margin-block: 1rem; overflow-wrap: anywhere; }
+.act-prep-choices { display: grid; gap: .5rem; border: 0; padding: 0; }
+.act-prep-choices label { display: flex; align-items: start; gap: .55rem; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; }
+.act-prep-choices input { width: auto; margin-top: .25rem; }
+.act-prep-review { border-top: 1px solid var(--line); padding: .65rem 0; }
+.act-prep-review details { margin-top: .5rem; }
+.act-prep-nav { display: flex; gap: .4rem; flex-wrap: wrap; }
+.act-prep-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.act-prep-header [data-clock] { font-variant-numeric: tabular-nums; }
+.act-prep-data { overflow: auto; }
+.act-prep-data table { width: 100%; }
+.act-prep-status:empty { display: none; }
