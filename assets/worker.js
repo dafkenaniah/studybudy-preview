@@ -1,7 +1,7 @@
 let boot;
 
 async function initialize() {
-  const indexURL = "https://cdn.jsdelivr.net/pyodide/v0.29.0/full/";
+  const indexURL = new URL("./pyodide-0.29.0/", self.location.href).href;
   importScripts(`${indexURL}pyodide.js`);
   const python = await loadPyodide({ indexURL });
   const response = await fetch("./battle-engine.zip");
