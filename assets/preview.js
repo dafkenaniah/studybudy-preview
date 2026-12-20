@@ -154,7 +154,20 @@ async function mount() {
       const [{ mountCardBattles }, rules, initial] = await Promise.all([
         import("./card-battles.js"), api("/catalog"), api("/demo/lobby"),
       ]);
-      mountCardBattles(gameRoot, { api, endpoint: "/demo", rules, initial, esc: escape, sourceButton });
+      const instantAnswers = read("instant-answers", false) === true;
+      const session = mountCardBattles(gameRoot, {
+        api, endpoint: "/demo", rules, initial, esc: escape, sourceButton, instantAnswers,
+      });
+      gameRoot.insertAdjacentHTML("beforebegin", `<details class="cb-guide"><summary>Demo profile</summary>
+        <label>Submit answers <select name="demo-instant-answers">
+          <option value="false"${instantAnswers ? "" : " selected"}>Press Lock answer</option>
+          <option value="true"${instantAnswers ? " selected" : ""}>Submit on selection</option>
+        </select></label></details>`);
+      root.querySelector("[name=demo-instant-answers]").addEventListener("change", (event) => {
+        const enabled = event.target.value === "true";
+        write("instant-answers", enabled);
+        session.setInstantAnswers(enabled);
+      });
     } else await arcade(gameRoot);
   } catch (error) {
     gameRoot.innerHTML = `<div class="surface" role="alert"><h1>${game.title}</h1><p>${escape(error.message)}</p><a class="button" href="">Try again</a></div>`;

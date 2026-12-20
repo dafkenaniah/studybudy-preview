@@ -1,11 +1,11 @@
 import { bindGameAudio } from "./game-audio.js";
-import { animateDrain, animateEntry, animateEvolution, animateGuard, animateStrike, captureKnockouts } from "./card-battle-effects.js";
+import { animateDrain, animateEntry, animateEvolution, animateGuard, animateMastery, animateStrike, captureKnockouts } from "./card-battle-effects.js";
 import { tournamentPanel } from "./card-battle-tournament.js";
 
-const art = (card) => new URL(`./media/card-${card.art}.webp`, import.meta.url).href;
+const art = (card) => new URL(`./media/card-${card.art}.webp`, import.meta.url).pathname;
 const tag = (text, tone = "") => `<span class="cb-tag ${tone}">${text}</span>`;
 const title = (text, attr) => `<button type="button" class="cb-button" ${attr}>${text}</button>`;
-const image = (card, lazy = false) => `<img src="${art(card)}" data-card-hue="${Number(card.hue) || 0}" alt="" draggable="false"${lazy ? ' loading="lazy"' : ""}>`;
+const image = (card, lazy = false) => `<img src="${art(card)}" alt="" draggable="false"${lazy ? ' loading="lazy"' : ""}>`;
 const formOf = (card, evolved) => evolved && card.evolution ? { ...card, ...card.evolution,
   attack: card.attack + card.evolution.attack, health: card.health + card.evolution.health } : card;
 const crest = { heal: "✦", guard: "◈", boost: "✧", defense: "◇" };
@@ -13,7 +13,7 @@ const cue = {
   draw: "reveal", correct: "correct", miss: "wrong", timeout: "wrong", summon: "crystal", strike: "impact",
   challenge: "assist", support: "pickup", unlock: "life", guard: "shield", heal: "recover", trap: "shield",
   "guard-attempt": "reveal", "guard-miss": "wrong",
-  evolve: "crystal", "evolution-ready": "life", "mastery-ready": "life", "extra-turn": "life",
+  evolve: "crystal", "evolution-ready": "life", "mastery-ready": "life", "special-ready": "life", "extra-turn": "life",
   redirect: "assist", eliminate: "assist", drain: "hurt", swap: "select",
   revive: "recover", ward: "shield", "team-heal": "recover", "earn-defense": "pickup", "strike-declared": "assist",
 };
@@ -53,7 +53,7 @@ function syncBattlefield(field, nextField) {
   }
 }
 
-export function mountCardBattles(element, { api, endpoint, initial, rules, esc, sourceButton }) {
+export function mountCardBattles(element, { api, endpoint, initial, rules, esc, sourceButton, instantAnswers = false }) {
   const soloOnly = initial.demo || initial.solo;
   const actPool = initial.act_mode === "pool";
   const actTournament = initial.act_mode === "private";
@@ -75,11 +75,14 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
   let moving = false;
   let destroyed = false;
   let answers = new Set();
+  let answerSubmitting = false;
   let picks = {};
   let tradePeer = null;
   let tradeCards = {};
   let category = "sprites";
   let filter = lobby.demo ? "species" : "all";
+  let habitat = "";
+  let elementFilter = "";
   let page = 0;
   let rankings = null;
   let lastRankRefresh = 0;
@@ -111,12 +114,13 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       <li>Each question gives you ${rules.question_seconds} seconds. Correct answers on your turn earn a critical hit chance on your next basic attack. ${rules.critical_tiers.map(([seconds, chance]) => `${chance}% within ${seconds} seconds`).join(", ")}. A critical hit adds up to ${rules.critical_max_bonus} damage before defenses.</li>
       <li>Use the number keys to select answer choices while the question is focused.</li>
       <li>Featured species can evolve at 4, 7, 11, or 14 correct answers. Correct challenge and defense answers count. Evolving a creature on your field uses your command and grants +1 attack and +2 health.</li>
-      <li>Each species gets one signature strike per duel. Use it right away or save it for the stronger evolved form.</li>
-      <li>Every evolved creature gains an ability that recharges after ${rules.mastery_recharge} more correct answers. Use question abilities before locking your answer, or choose a combat ability after a correct answer.</li>
+      <li>Answer ${rules.special_streak} questions correctly in a row to charge a signature move or evolved ability. After you spend it, earn another with a fresh streak. A miss resets an unfinished streak.</li>
+      <li>Use a charged question ability before submitting your answer. Use a charged combat ability after a correct draw.</li>
       <li>A missed answer can open the door to a harder question on the same topic. Your rival can choose to restore life or drain yours if you miss again.</li>
-      <li>Bring ${rules.deck_size} creatures and field up to two at a time. Swapped creatures keep their health, evolution, and ability recharge on the bench.</li>
+      <li>Bring up to ${rules.deck_size} creatures, including one starter. Field up to two at a time. Swapped creatures keep their health and evolution on the bench.</li>
       <li>Guard uses your command to draw a separate question from the hardest available tier. A correct answer raises ${rules.guard_shield} shield against life damage. A miss or timeout ends your turn.</li>
-      <li>Start with one defense card and earn another each time you evolve or defeat a creature. Set a defense card face down to answer a question and block an incoming strike.</li>
+      <li>Equip ${rules.defense_slots} defenses in your collection. Start with one in hand, then draw a random equipped defense each time you evolve or defeat a creature. Set a defense face down and answer correctly when its trigger occurs to block an incoming strike.</li>
+      <li>An attack on an open field hits life directly. If your field is empty when you earn a command, summon an unlocked creature. Keep answering questions to unlock any remaining reserves.</li>
       <li>Each knockout costs ${rules.knockout_loss} life. A player loses when their life reaches zero or their entire lineup is knocked out.</li>
       <li>Earn points by completing battles. Winners also get a chance at a creature card. Open the collection to spend points, set your lineup, or equip a card earned through an A on an exam.</li>
     </ul></details>`;
@@ -205,54 +209,73 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const names = { sprites: "Creatures", support: "Support", traps: "Defense" };
     const owned = category === "sprites" ? lobby.monsters : category === "support" ? lobby.collection : lobby.traps;
     const inventory = owned || {};
-    const entries = Object.entries(rules[category]).filter(([key, card]) =>
-      filter === "all" || (filter === "owned" && inventory[key]) || (filter === "shop" && !inventory[key]) ||
-      (category === "sprites" && ((filter === "species" && card.evolution) || String(card.required) === filter)));
-    const pages = Math.max(1, Math.ceil(entries.length / pageSize));
+    const creatureMode = category === "sprites";
+    const pairMode = filter === "species" || filter === "legendary";
+    const starters = lobby.lineup.filter((entry) => !rules.sprites[entry].required);
+    const space = lobby.lineup.length < rules.deck_size;
+    const defenses = lobby.equipped_defenses || [lobby.equipped_trap].filter(Boolean);
+    const entries = Object.entries(rules[category]).filter(([key, card]) => {
+      if (creatureMode && ((habitat && card.habitat !== habitat) || (elementFilter && card.element !== elementFilter))) return false;
+      return filter === "all" || (filter === "owned" && inventory[key]) || (filter === "shop" && !inventory[key]) ||
+        (creatureMode && ((filter === "lineup" && lobby.lineup.includes(key)) ||
+          (filter === "species" && card.evolution) || (filter === "legendary" && card.legendary) || String(card.required) === filter));
+    });
+    if (filter === "species") entries.sort(([, a], [, b]) => Number(a.legendary) - Number(b.legendary));
+    const limit = pairMode ? 12 : pageSize;
+    const pages = Math.max(1, Math.ceil(entries.length / limit));
     page = Math.min(page, pages - 1);
     const tile = ([key, card]) => {
-      const creature = category === "sprites";
-      const slotted = creature ? lobby.lineup?.includes(key) : (category === "support" ? lobby.equipped : lobby.equipped_trap) === key;
-      const act = creature ? "lineup" : category === "support" ? "equip" : "equip-trap";
-      const tier = creature ? card.family || { 0: "Ember", 3: "River", 6: "Grove", 10: "Astral" }[card.required] : null;
-      const forms = filter === "species" && card.evolution;
-      const slots = lineupCard === key ? lobby.lineup.filter((kind) => !card.required || rules.sprites[kind].required ||
-        lobby.lineup.filter((entry) => !rules.sprites[entry].required).length > 1) : [];
+      const creature = creatureMode;
+      const slotted = creature ? lobby.lineup.includes(key) : category === "support" ? lobby.equipped === key : defenses.includes(key);
+      const forms = pairMode && card.evolution;
+      const slots = lineupCard === key ? lobby.lineup.filter((kind) => !card.required || rules.sprites[kind].required || starters.length > 1) : [];
+      const lastStarter = starters.length === 1 && starters[0] === key;
       const lineupForm = `<form class="cb-lineup-form" data-battle-lineup="${esc(key)}">
         <label>Replace a creature<select name="lineup-replace" required><option value="">Choose a slot</option>
         ${slots.map((kind) => `<option value="${esc(kind)}"${lineupReplace === kind ? " selected" : ""}>${esc(cardName(kind))}</option>`).join("")}</select></label>
         <div class="cb-actions"><button type="submit" class="cb-button" data-emphasis="true">Replace</button>
         ${button("Cancel", "choose-lineup", key)}</div></form>`;
-      return `<article class="cb-collectible ${card.tone || ""}" ${card.flavor ? `data-tooltip="${esc(card.flavor)}"` : ""}>
-        <div class="cb-collectible-art${forms ? " cb-form-pair" : ""}" ${creature ? `data-card-hue="${Number(card.hue) || 0}"` : ""}>
-        ${tier ? `<span class="cb-family">${tier}</span>` : ""}
+      return `<article class="cb-collectible ${card.tone || ""}" ${creature ? `data-habitat="${esc(card.habitat)}" data-element="${esc(card.element)}"${card.legendary ? " data-legendary" : ""}` : ""}
+        ${card.flavor ? `data-tooltip="${esc(card.flavor)}"` : ""}>
+        <div class="cb-collectible-art${forms ? " cb-form-pair" : ""}">
+        ${creature ? `<span class="cb-habitat">${esc(card.habitat)}</span>${card.legendary ? '<span class="cb-rarity">Legendary</span>' : ""}` : ""}
         ${forms ? `<div>${image(card, true)}</div><span aria-hidden="true">→</span><div>${image(card.evolution, true)}</div>` :
           creature ? image(card, true) : `<span aria-hidden="true">${crest[card.kind] || crest.defense}</span>`}</div>
         <div class="cb-collectible-body"><h3>${esc(card.name)}</h3>
-        <p>${creature ? `${card.attack} attack · ${card.health} health · ${card.required ? `Summon at ${card.required} correct` : "Starter"}` : esc(card.effect)}</p>
+        <p>${creature ? `<b class="cb-element">${esc(card.element)}</b> · ${card.attack} attack · ${card.health} health<br>${card.required ? `Summon at ${card.required} correct` : "Starter"}` : esc(card.effect)}</p>
         ${card.evolution ? `<details class="cb-evolution-details" ${forms ? "open" : ""}>
           <summary>${esc(card.evolution.name)} <small>· ${card.evolution.at} correct</small></summary>
           <dl><dt>${esc(card.move.name)}</dt><dd>${esc(card.move.description)}</dd>
             <dt>${esc(card.evolution.move.name)}</dt><dd>${esc(card.evolution.move.description)}</dd>
             <dt class="cb-collectible-mastery">${esc(card.evolution.mastery.name)} <small>· Evolved ability</small></dt>
             <dd>${esc(card.evolution.mastery.description)}</dd></dl></details>` : ""}
-        ${slotted ? creature ? tag("In lineup", "mint") : category === "traps" ?
-          tag("Equipped", "mint") : button("Unequip", act) : inventory[key] ?
-          (lineupCard === key ? lineupForm : button(creature ? "Add to lineup" : "Equip", creature ? "choose-lineup" : act, key,
-            { tip: creature ? "Choose a creature in your lineup to replace." : "Equip for your next battle." })) :
+        ${slotted ? creature ? button("Remove from lineup", "remove-lineup", key, { disabled: lastStarter,
+          tip: lastStarter ? "Keep at least one starter in your lineup." : "Move this creature to your reserves." }) : category === "traps" ?
+          tag(`Equipped · Slot ${defenses.indexOf(key) + 1}`, "mint") : button("Unequip", "equip") : inventory[key] ?
+          (creature ? lineupCard === key ? lineupForm : button("Add to lineup", space ? "lineup" : "choose-lineup", key,
+            { tip: space ? "Add this creature to an open slot." : "Choose a creature in your lineup to replace." }) :
+            category === "support" ? button("Equip", "equip", key, { tip: "Equip for your next battle." }) : tag("Owned")) :
           card.cost > 0 ? button(`Unlock · ${card.cost} pts`, "buy", key, { disabled: lobby.points < card.cost,
             tip: lobby.points < card.cost ? "Earn more battle points by completing matches." : "Spend earned battle points to add this card to your collection." }) : tag("Starter")}</div></article>`;
     };
+    const facets = (name, label, field, selected) => `<label>${label}<select name="${name}">
+      <option value="">All ${label.toLowerCase()}s</option>${[...new Set(Object.values(rules.sprites).map((card) => card[field]))]
+        .sort().map((value) => `<option value="${esc(value)}"${selected === value ? " selected" : ""}>${esc(value)}</option>`).join("")}</select></label>`;
     return `<section class="cb-panel cb-collection"><header class="cb-panel-header"><h1>Card collection</h1>${tag(`${lobby.points || 0} battle points`, "gold")}</header>
       <div class="cb-actions cb-collection-tools">${button("Back to lobby", "lobby")}
       ${Object.entries(names).map(([key, label]) => button(label, "category", key, { primary: category === key })).join("")}
       <label>Show <select name="card-filter"><option value="all">All cards</option><option value="owned">Owned</option><option value="shop">Available to unlock</option>
-      ${category === "sprites" ? `<option value="species">Species &amp; evolutions</option>${[0, 3, 6, 10].map((count) => `<option value="${count}">${count ? `${count} correct answers` : "Starter tier"}</option>`).join("")}` : ""}</select></label></div>
-      <p class="cb-small">${Object.keys(inventory).length} of ${Object.keys(rules[category]).length} owned${category === "sprites" ?
-        ` · Bring ${rules.deck_size} creatures, including at least one starter.` : " · Equip one card for your next battle."}</p>
-      ${category === "sprites" ? `<div class="cb-lineup"><strong>Your lineup</strong>
-        <ul>${lobby.lineup.map((kind) => `<li>${esc(cardName(kind))}${kind === lobby.lineup.find((entry) => !rules.sprites[entry].required) ? " · Lead" : ""}</li>`).join("")}</ul></div>` : ""}
-      <div class="cb-collection-grid${filter === "species" ? " cb-species-grid" : ""}">${entries.slice(page * pageSize, (page + 1) * pageSize).map(tile).join("") || '<p>No cards match this filter.</p>'}</div>
+      ${creatureMode ? `<option value="lineup">In lineup</option><option value="legendary">Legendary</option><option value="species">Species &amp; evolutions</option>${[0, 3, 6, 10].map((count) => `<option value="${count}">${count ? `${count} correct answers` : "Starter tier"}</option>`).join("")}` : ""}</select></label>
+      ${creatureMode ? facets("card-habitat", "Habitat", "habitat", habitat) + facets("card-element", "Element", "element", elementFilter) : ""}</div>
+      <p class="cb-small">${Object.keys(inventory).length} of ${Object.keys(rules[category]).length} owned${entries.length < Object.keys(rules[category]).length ?
+        ` · ${entries.length} matching` : ""}</p>
+      ${creatureMode ? `<div class="cb-lineup"><strong>Your lineup · ${lobby.lineup.length}/${rules.deck_size} creatures</strong>
+        <ul>${lobby.lineup.map((kind) => `<li>${esc(cardName(kind))}${kind === starters[0] ? " · Lead" : ""}</li>`).join("")}</ul></div>` : ""}
+      ${category === "traps" ? `<div class="cb-lineup"><strong>Defense loadout</strong><p class="cb-small">Each defense you earn is drawn at random from these slots.</p>
+        <div class="cb-defense-loadout">${defenses.map((key, i) => `<label>Defense ${i + 1}<select name="defense-slot-${i}" data-defense-slot="${i}">
+          ${Object.keys(inventory).map((id) => `<option value="${esc(id)}"${key === id ? " selected" : ""}>${esc(cardName(id))}</option>`).join("")}
+          </select><small>${esc(rules.traps[key].effect)}</small></label>`).join("")}</div></div>` : ""}
+      <div class="cb-collection-grid${pairMode ? " cb-species-grid" : ""}">${entries.slice(page * limit, (page + 1) * limit).map(tile).join("") || '<p>No cards match this filter.</p>'}</div>
       ${pages > 1 ? `<div class="cb-actions cb-pages">${button("Previous", "previous-page", "", { disabled: page === 0 })}<span>Page ${page + 1} of ${pages}</span>${button("Next", "next-page", "", { disabled: page + 1 === pages })}</div>` : ""}</section>`;
   }
 
@@ -275,6 +298,8 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       <div class="cb-life"><div><strong>${esc(own ? "You" : player.name)}</strong><span>${player.life} / ${maximum} life</span></div>
         <p>${player.creatures_remaining} ${player.creatures_remaining === 1 ? "creature" : "creatures"} left</p>
         <p>${player.correct} correct · ${player.defense_cards} defense ${player.defense_cards === 1 ? "card" : "cards"}${player.guard ? ` · ${player.guard} shield` : ""}${player.boost ? ` · +${player.boost} next strike` : ""}${player.weakened ? ` · −${player.weakened} next strike` : ""}${player.trap_armed ? " · Defense set" : ""}${player.swap_locked ? " · Swaps blocked" : ""}</p>
+        ${own && typeof player.special_ready === "boolean" ? `<p class="cb-special-status">${player.special_ready ? "Special move charged" :
+          `Special move · ${player.special_streak}/${rules.special_streak} correct in a row`}</p>` : ""}
         <meter min="0" max="${maximum}" value="${player.life}" aria-label="${esc(own ? "Your life" : `${player.name} life`)}"></meter></div>
       </section>`;
   }
@@ -312,17 +337,21 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const heading = { "trap-answer": "Defense question", "guard-answer": "Guard question", challenge: "Challenge question", "redirect-answer": "Relayed question" }[phase] || "Question card";
     return `<form class="cb-question" data-battle-question><div class="cb-panel-header"><h2 tabindex="-1">${heading}</h2>
       ${card.defense ? tag(`Block ${card.defense}%`, "mint") : phase === "guard-answer" ? tag(`Earn ${rules.guard_shield} shield`, "mint") : tag(esc(card.topic || card.title))}</div>
-      <div class="cb-question-clock" data-question-clock data-tooltip="Lock your answer before time runs out. A timeout counts as a missed question.">
+      <div class="cb-question-clock" data-question-clock data-tooltip="Submit your answer before time runs out. A timeout counts as a missed question.">
         <strong data-clock-label>${rules.question_seconds}s left</strong>
         <progress max="${rules.question_seconds}" value="${rules.question_seconds}" aria-label="Question time remaining"></progress>
       </div>
       ${phase === "redirect-answer" ? `<p>A correct answer counts toward your abilities. A miss drains up to ${rules.redirect_drain} of your life through shields.</p>` : ""}
       ${phase === "guard-answer" ? "<p>Answer correctly to shield your life. Your turn ends when you answer or time runs out.</p>" : ""}
-      <p class="cb-prompt">${esc(card.prompt)}</p><fieldset class="cb-choice-set"><legend>${multi ? `Select ${card.required} answers` : "Select one answer"}</legend>
+      <p class="cb-prompt">${esc(card.prompt)}</p><fieldset class="cb-choice-set" ${answerSubmitting ? "disabled" : ""}>
+      <legend>${multi ? `Select ${card.required} answers` : "Select one answer"}${instantAnswers ?
+        ` · Submits ${multi ? "after the last selection" : "immediately"}` : ""}</legend>
       ${card.choices.map((text, index) => `<label class="cb-choice"><input type="${multi ? "checkbox" : "radio"}" name="answer" value="${index}"
         ${answers.has(index) ? "checked" : multi && answers.size >= card.required ? "disabled" : ""}>
         <span class="cb-letter" aria-hidden="true">${String.fromCharCode(65 + index)}</span><span>${esc(text)}</span></label>`).join("")}</fieldset>
-      <button type="submit" class="cb-button" data-emphasis="true" ${answers.size !== card.required ? "disabled" : ""}>Lock answer</button></form>
+      ${!instantAnswers || (errorInteractive && answers.size === card.required) ?
+        `<button type="submit" class="cb-button" data-emphasis="true" ${answers.size !== card.required || answerSubmitting ? "disabled" : ""}>
+        ${instantAnswers ? "Retry answer" : "Lock answer"}</button>` : ""}</form>
       ${phase === "answer" ? masteryOptions(match.players[match.you], { answering: true }) : ""}`;
   }
 
@@ -337,8 +366,9 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     clock.querySelector("progress").value = remaining;
     clock.toggleAttribute("data-urgent", seconds <= 5);
     const form = clock.closest("form");
-    form.querySelector("fieldset").disabled = !seconds;
-    form.querySelector('button[type="submit"]').disabled = !seconds || answers.size !== match.card.required;
+    form.querySelector("fieldset").disabled = !seconds || answerSubmitting;
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = !seconds || answerSubmitting || answers.size !== match.card.required;
   }
 
   function picker(name, label, options) {
@@ -389,7 +419,10 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
         const { effect } = move;
         const questionMove = questionAbilities.has(effect);
         const rival = match.players[1 - match.you];
-        const remaining = Math.max(0, (player.mastery_ready_at?.[unit.kind] || 0) - player.correct);
+        const usesStreak = typeof player.special_ready === "boolean";
+        const maximum = usesStreak ? rules.special_streak : rules.mastery_recharge;
+        const remaining = usesStreak ? (player.special_ready ? 0 : maximum - player.special_streak) :
+          Math.max(0, (player.mastery_ready_at?.[unit.kind] || 0) - player.correct);
         const revival = effect === "revive" ? reviveOptions(player, unit) : [];
         let restriction = "";
         if (effect === "extra-turn" && match.bonus_turn) restriction = "Available on your next regular turn";
@@ -404,14 +437,14 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
           else if (!selectedReviveTarget(player, unit)) restriction = "Choose a creature to revive or ward";
         } else if (!questionMove && effect !== "team-heal" && !targetReady) restriction = "Choose a target above";
         const playable = !remaining && !restriction && (!questionMove || answering);
-        const status = remaining ? `${remaining} more correct to recharge` : restriction ||
+        const status = remaining ? `${remaining} ${remaining === 1 ? "answer" : "answers"} to ${usesStreak ? "complete your streak" : "recharge"}` : restriction ||
           (questionMove && !answering ? "Ready to use on a drawn question" : "Ready");
         const label = effect === "redirect" ? `Pass question · ${move.name}` : effect === "eliminate" ? `Remove a choice · ${move.name}` : move.name;
         return `<article data-effect="${move.effect}">
           <div class="cb-mastery-label"><strong>${esc(move.name)}</strong><small>${esc(form.name)}</small></div>
           <p>${esc(move.description)}</p>
           ${revival.length > 1 && !remaining ? picker(`revive-${unit.id}`, "Revive or ward", revival) : ""}
-          ${remaining ? `<progress value="${rules.mastery_recharge - remaining}" max="${rules.mastery_recharge}" aria-label="${esc(`${move.name} recharge`)}"></progress>` : ""}
+          ${remaining ? `<progress value="${maximum - remaining}" max="${maximum}" aria-label="${esc(`${move.name} recharge`)}"></progress>` : ""}
           <div class="cb-mastery-footer">${tag(status, playable ? "mint" : "")}
             ${questionMove && !answering ? "" : button(label, "mastery", unit.id,
               { primary: playable, disabled: !playable, tip: move.description })}</div></article>`;
@@ -440,6 +473,19 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const enemy = match.players[1 - match.you];
     const unavailable = new Set([...player.board, ...player.fallen].map((unit) => unit.kind));
     const canSummon = player.lineup.filter((key) => !unavailable.has(key) && rules.sprites[key].required <= player.correct);
+    const summonPicker = picker("sprite", "Creature", canSummon.map((key) => {
+      const resting = player.bench.find((unit) => unit.kind === key);
+      return [key, resting ? `${battleForm(resting).name} · Bench` : cardName(key)];
+    }));
+    if (match.must_summon) {
+      return `<h2>Summon a creature</h2><p>Your field is open. Choose a creature from your reserves to protect your life.</p>
+        ${summonPicker}<div class="cb-actions">${button("Summon", "summon", "", {
+          primary: true, disabled: !canSummon.includes(picks.sprite),
+        })}</div>`;
+    }
+    const nextSummon = player.lineup.filter((key) => !unavailable.has(key))
+      .map((key) => rules.sprites[key].required).filter((required) => required > player.correct);
+    const toUnlock = Math.min(...nextSummon) - player.correct;
     const chosen = rules.sprites[picks.sprite];
     const full = player.board.length >= 2;
     const replaceable = full && chosen ? player.board.filter((unit) => rules.sprites[unit.kind].required <= chosen.required) : [];
@@ -450,19 +496,23 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const active = player.board.find((unit) => unit.id === attacker);
     const move = active && battleForm(active).move;
     const spent = active && player.used_signatures?.includes(active.kind);
+    const waitingForCharge = player.special_ready === false;
+    const defenseHand = player.defense_hand || [];
+    const defenseOptions = [...new Set(defenseHand)];
+    const selectedDefense = defenseOptions.includes(picks.defense) ? picks.defense : defenseOptions[0];
     const readyToStrike = Boolean(active && (!enemy.board.length || target));
     return `<h2>Choose a command</h2><div class="cb-command-grid"><section><h3>Strike</h3>
       ${player.board.length ? `${player.board.length > 1 ? picker("attacker", "Attacker", unitOptions(player.board)) : `<p>${esc(battleForm(player.board[0]).name)} is ready.</p>`}
         ${enemy.board.length > 1 ? picker("target", "Target", unitOptions(enemy.board)) : `<p>${enemy.board.length ? `Target ${esc(battleForm(enemy.board[0]).name)}.` : "Strike your rival directly."}</p>`}
         <div class="cb-actions">${button("Attack", "strike", "", { primary: true, disabled: !readyToStrike })}
-        ${move ? button(move.name, "signature", "", { disabled: !readyToStrike || spent,
-          tip: spent ? "This species already used its signature this duel." : `${move.description} Once per duel.` }) : ""}</div>
+        ${move ? button(move.name, "signature", "", { disabled: !readyToStrike || spent || waitingForCharge,
+          tip: waitingForCharge ? `Answer ${rules.special_streak} questions correctly in a row to charge this move.` :
+            spent ? "This creature already used its signature." : move.description }) : ""}</div>
         ${match.critical_chance ? `<p class="cb-move-help">${match.critical_chance}% critical hit chance on Attack</p>` : ""}
-        ${move ? `<p class="cb-move-help">${spent ? "Signature spent for this duel." : esc(move.description)}</p>` : ""}` : "<p>Summon a creature to attack.</p>"}</section>
-      <section><h3>Summon</h3>${picker("sprite", "Creature", canSummon.map((key) => {
-        const resting = player.bench.find((unit) => unit.kind === key);
-        return [key, resting ? `${battleForm(resting).name} · Bench` : cardName(key)];
-      }))}
+        ${move ? `<p class="cb-move-help">${waitingForCharge ? `${player.special_streak}/${rules.special_streak} correct in a row to charge` :
+          spent ? "Signature spent for this duel." : esc(move.description)}</p>` : ""}` : `<p>Your field is open.${Number.isFinite(toUnlock) ?
+          ` Get ${toUnlock} more ${toUnlock === 1 ? "answer" : "answers"} right to unlock a creature.` : ""}</p>`}</section>
+      <section><h3>Summon</h3>${summonPicker}
         ${full && chosen ? player.swap_locked ? "<p>Your rival blocked replacements for this turn.</p>" :
           replaceable.length ? picker("replace", "Creature to replace", unitOptions(replaceable)) : "<p>Choose an equal- or higher-tier creature or open Swap creatures.</p>" : ""}
         ${button("Summon", "summon", "", { disabled: !chosen || (full && (player.swap_locked || !replaceable.some((unit) => unit.id === picks.replace))) })}</section></div>
@@ -474,7 +524,12 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
         tip: match.guard_available ? `Answer one of the hardest available questions to gain ${rules.guard_shield} shield against life damage.` :
           "Guard needs a different question from your course.",
       })}
-      ${player.defense_cards && !player.trap_armed ? button("Set defense face down", "arm", "", { tip: "Spend one defense card. Answer a question when attacked to block some or all of the strike." }) : ""}
+      ${player.defense_cards && !player.trap_armed ? `${defenseOptions.length > 1 ? `<label>Defense card<select name="defense" data-command-pick>
+        ${defenseOptions.map((key) => `<option value="${esc(key)}"${key === selectedDefense ? " selected" : ""}>${esc(cardName(key))} ×${defenseHand.filter((id) => id === key).length}</option>`).join("")}
+        </select></label>` : ""}${button("Set defense face down", "arm", selectedDefense ?? "", {
+        tip: selectedDefense ? `${cardName(selectedDefense)}. ${rules.traps[selectedDefense].effect}` : "Spend one defense card to prepare a block.",
+      })}${selectedDefense ? `<small class="cb-defense-condition">${esc(cardName(selectedDefense))} · ${esc(rules.traps[selectedDefense].effect)}</small>` : ""}` : ""}
+      ${player.armed_defense ? `<small class="cb-defense-condition">${esc(cardName(player.armed_defense))} set · ${esc(rules.traps[player.armed_defense].effect)}</small>` : ""}
       ${player.support && !player.used_support ? button(`Play ${cardName(player.support)}`, "support", "", { tip: `${rules.support[player.support].effect}. You can still choose a command.` }) : ""}
       ${button("Pass turn", "pass", "", { tip: "End this turn without spending a card." })}</div>`;
   }
@@ -534,7 +589,8 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
           ${button("Restore 5 life", "heal")}${button("Drain 6 life", "drain", "", { primary: true,
             tip: "If your rival misses again, they lose up to 6 life through shields." })}${button("Pass", "pass")}</div>`;
       case "trap-offer":
-        return `<h2>Activate your defense?</h2><p>A random course question decides how much damage you block. The hardest questions block the entire strike.</p><div class="cb-actions">
+        return `<h2>Activate your defense?</h2><p>${match.players[match.you].armed_defense ?
+          `${esc(cardName(match.players[match.you].armed_defense))} can trigger now. ` : ""}Answer correctly to block part or all of the strike.</p><div class="cb-actions">
           ${button("Reveal defense card", "activate", "", { primary: true })}${button("Take the hit", "pass")}</div>`;
       default: return "";
     }
@@ -610,7 +666,8 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       case "heal": return `${player} recovered ${event.amount} life.`;
       case "drain": return own ? `You drained ${event.amount} life from your rival.` : `${player} drained ${event.amount} of your life.`;
       case "arm": case "trap-set": return `${player} set a defense card face down.`;
-      case "activate": case "trap-reveal": return `${player} revealed a defense card.`;
+      case "activate": case "trap-reveal": return `${player} revealed ${event.defense_card ? cardName(event.defense_card) : "a defense card"}.`;
+      case "special-ready": return "Your special move is charged.";
       case "trap": return event.correct ? `${player} blocked ${event.defense}% of the strike.` : `${player} missed the defense question.`;
       case "defense": return `${player} blocked ${event.amount ?? 0} damage.`;
       default: return "";
@@ -631,16 +688,18 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const unit = side?.querySelector(`[data-unit="${CSS.escape(event.unit || "none")}"]`);
     const panel = element.querySelector(".cb-play");
     if (event.kind === "strike") {
-      animateStrike(element, unit, event, defeated);
+      animateStrike(element, unit, event, defeated, rules.sprites[event.sprite]);
     } else if (event.kind === "guard") {
       animateGuard(element, side);
     } else if (event.kind === "drain") {
       animateDrain(element, event);
     } else if (event.kind === "evolve") {
       animateEvolution(element, unit, rules.sprites[event.sprite]);
-    } else if (["summon", "swap", "revive"].includes(event.kind)) {
+    } else if (["summon", "swap"].includes(event.kind)) {
       animateEntry(element, unit, event.kind);
-    } else if (["draw", "redirect", "guard-attempt"].includes(event.kind) && match.card) {
+    } else if (["ward", "revive", "team-heal", "redirect", "eliminate"].includes(event.kind)) {
+      animateMastery(element, unit, event);
+    } else if (["draw", "guard-attempt"].includes(event.kind) && match.card) {
       panel?.animate([{ opacity: .3, transform: "perspective(800px) rotateX(-18deg) translateY(14px)" }, { opacity: 1, transform: "none" }], 320);
     } else {
       const field = element.querySelector(".cb-field");
@@ -683,9 +742,6 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       element.innerHTML = markup;
     }
     updateQuestionClock();
-    for (const portrait of element.querySelectorAll("[data-card-hue]")) {
-      portrait.style.setProperty("--cb-hue", `${portrait.dataset.cardHue}deg`);
-    }
     for (const selector of openDetails) {
       const details = element.querySelector(selector);
       if (details) details.open = true;
@@ -815,7 +871,7 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
   }
 
   function send(action, body = {}) {
-    const { id, revision } = match;
+    const { id, revision, turn, phase, card } = match;
     return async () => {
       const path = `/matches/${encodeURIComponent(id)}`;
       let next = await request(path, "POST", { action, revision, ...body });
@@ -823,9 +879,27 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
       if (action === "leave" && next.phase !== "ended" && next.revision !== revision) {
         next = await request(path, "POST", { action, revision: next.revision });
       }
+      if (action === "answer" && next.revision !== revision && next.turn === turn && next.phase === phase &&
+          next.card?.prompt === card?.prompt && JSON.stringify(next.card?.choices) === JSON.stringify(card?.choices)) {
+        next = await request(path, "POST", { action, revision: next.revision, ...body });
+      }
       setMatch(next);
       if (next.phase === "ended") lobby = await request("/lobby");
     };
+  }
+
+  function submitAnswer(form) {
+    if (moving || form.querySelector("fieldset").disabled || answers.size !== match.card?.required) return;
+    const submit = send("answer", { answers: [...answers] });
+    answerSubmitting = true;
+    updateQuestionClock();
+    interact(async () => {
+      try {
+        await submit();
+      } finally {
+        answerSubmitting = false;
+      }
+    });
   }
 
   async function changeLobby(action, target, body = {}) {
@@ -893,7 +967,7 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
         move === "start" && prizeDraft ? { prizes: tournamentPrizes() } : {};
       interact(() => changeTournament(move, fields));
     }
-    else if (["ready", "stop", "invite", "accept", "decline", "equip", "lineup", "equip-trap", "buy", "start-cpu"].includes(action)) {
+    else if (["ready", "stop", "invite", "accept", "decline", "equip", "lineup", "remove-lineup", "buy", "start-cpu"].includes(action)) {
       const card = rules.sprites[key] || rules.support[key] || rules.traps[key];
       if (action === "buy" && !window.confirm(`Spend ${card.cost} battle points to unlock ${card.name}?`)) return;
       if (["ready", "invite", "accept", "start-cpu"].includes(action)) dismissed = null;
@@ -918,6 +992,7 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
         ...(source === "bench" ? { target: id } : { sprite: id }) }));
     } else if (action === "summon") interact(send(action, { sprite: picks.sprite, target: picks.replace || null }));
     else if (action === "evolve") interact(send(action, { unit: key }));
+    else if (action === "arm") interact(send(action, { target: key || null }));
     else if (action === "leave") {
       const prompt = match.tournament ? "Forfeit this match? Your opponent will advance." :
         soloOnly ? "End this battle?" : "End this battle for both players?";
@@ -938,23 +1013,29 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
   element.addEventListener("change", (event) => {
     const control = event.target;
     const form = control.closest("[data-battle-question]");
-    if (form) {
+    if (form && control.name === "answer") {
       if (control.type === "radio") answers = new Set([Number(control.value)]);
       else if (control.checked) answers.add(Number(control.value));
       else answers.delete(Number(control.value));
       for (const choice of form.querySelectorAll('input[type="checkbox"]')) {
         choice.disabled = !choice.checked && answers.size >= match.card.required;
       }
-      form.querySelector('button[type="submit"]').disabled = answers.size !== match.card.required;
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = answers.size !== match.card.required;
+      if (instantAnswers) submitAnswer(form);
     } else if (control.matches("[data-command-pick]")) {
       picks[control.name] = control.value;
       if (control.name === "sprite") picks.replace = "";
       render();
-    } else if (control.name === "card-filter") {
-      filter = control.value;
+    } else if (["card-filter", "card-habitat", "card-element"].includes(control.name)) {
+      if (control.name === "card-filter") filter = control.value;
+      else if (control.name === "card-habitat") habitat = control.value;
+      else elementFilter = control.value;
       page = 0;
       lineupCard = null;
       render();
+    } else if (control.matches("[data-defense-slot]")) {
+      interact(() => changeLobby("equip-trap", control.value, { position: Number(control.dataset.defenseSlot) }));
     } else if (control.name === "lineup-replace") {
       lineupReplace = control.value;
     } else if (control.closest("[data-battle-trade]")) tradeCards[control.name] = control.value;
@@ -964,9 +1045,7 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
     const form = event.target;
     if (form.matches("[data-battle-question]")) {
       event.preventDefault();
-      if (!form.querySelector("fieldset").disabled && answers.size === match.card.required) {
-        interact(send("answer", { answers: [...answers] }));
-      }
+      submitAnswer(form);
     } else if (form.matches("[data-battle-trade]")) {
       event.preventDefault();
       interact(async () => {
@@ -1005,11 +1084,17 @@ export function mountCardBattles(element, { api, endpoint, initial, rules, esc, 
   void enqueue(refresh);
   schedule();
   const questionTick = setInterval(updateQuestionClock, 100);
-  return { destroy() {
-    destroyed = true;
-    clearTimeout(timer);
-    clearInterval(questionTick);
-    moveStatus.remove();
-    controller.abort();
-  } };
+  return {
+    setInstantAnswers(enabled) {
+      instantAnswers = enabled;
+      render();
+    },
+    destroy() {
+      destroyed = true;
+      clearTimeout(timer);
+      clearInterval(questionTick);
+      moveStatus.remove();
+      controller.abort();
+    },
+  };
 }

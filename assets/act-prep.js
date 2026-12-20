@@ -13,6 +13,17 @@ let timer;
 let key = fallbackKey;
 let invite;
 
+function readInvite() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("invite");
+  return !preview && /^[a-zA-Z0-9_-]{32}$/.test(code || "") ? code : null;
+}
+
+function clearInvite() {
+  if (!invite) return;
+  invite = null;
+  history.replaceState(history.state, "", location.pathname + location.search);
+}
+
 async function api(path = "", method = "GET", body = {}) {
   const response = await fetch(`${endpoint}${path}`, method === "GET" ? {} : {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -74,6 +85,7 @@ function menu() {
     `<p>Unlock the full pack and online battles with one purchase of ${data.price.toLocaleString()} credits.</p>
       ${button(`Unlock for ${data.price.toLocaleString()} credits`, "purchase", 'class="primary"')}`;
   root.innerHTML = `<section class="surface"><h2>${preview ? "Free sample" : "Practice and battles"}</h2>${access}
+    ${invite && state ? `<div class="actions">${button("Return to your saved drill", "return-drill")}</div>` : ""}
     ${data.custom?.length ? `<h3>Your reinforcement courses</h3><ul>${data.custom.map(({ id, section, skills }) =>
       `<li><a href="../?card-battle=${encodeURIComponent(id)}">Play ${escape(section)} vs AI</a> · ${skills.map(escape).join(", ")}</li>`).join("")}</ul>` : ""}
     <p class="act-prep-status" role="status" data-status></p></section>
@@ -127,6 +139,7 @@ function results() {
     return { id, skill, prompt, choices, correct, explanation, answer: state.answers[i] };
   });
   const missed = rows.filter((row) => row.answer !== row.correct);
+  const built = data.custom?.find((course) => course.attempt === state.attempt?.replaceAll("-", ""));
   root.innerHTML = `<section class="surface"><h2>${groupName()} results</h2>
     <p>${rows.length - missed.length} of ${rows.length} correct (${Math.round(100 * (rows.length - missed.length) / rows.length)}%).</p>
     ${state.expired ? "<p>Time expired. Your saved answers have been scored.</p>" : ""}
@@ -139,7 +152,8 @@ function results() {
         <details><summary>Answer and explanation</summary><p>${letter(correct)}. ${escape(choices[correct])}</p><p>${escape(explanation)}</p></details></article>`).join("")}
     <div class="actions">${missed.length ? button("Retry missed questions", "retry", `data-indices="${missed.map(({ id }) => id).join(",")}"`) : ""}
       ${button("Choose another section", "menu", 'class="primary"')}</div>
-    ${missed.length && data.unlocked && data.reinforcement_price != null ? `<div class="act-prep-actions">
+    ${built ? `<div class="act-prep-actions"><a class="button" href="../?card-battle=${encodeURIComponent(built.id)}">Open your reinforcement course</a></div>` :
+      missed.length && data.unlocked && data.reinforcement_price != null ? `<div class="act-prep-actions">
       <h3>Reinforce your misses in a solo battle</h3><p>Build a course with new questions on the skills you missed and play against AI.</p>
       ${button(`Build for ${data.reinforcement_price.toLocaleString()} credits`, "reinforce")}
       <p class="act-prep-status" data-status role="status"></p></div>` : ""}
@@ -158,7 +172,7 @@ function updateClock() {
 
 function render() {
   clearInterval(timer);
-  if (!state) menu();
+  if (!state || invite) menu();
   else if (state.finished) results();
   else if (state.exited) {
     root.innerHTML = `<section class="surface"><h2>${groupName()} drill saved</h2>
@@ -208,11 +222,20 @@ root.addEventListener("click", async (event) => {
     sessionStorage.setItem("studybudy:act-prep-invite", invite || "");
     return;
   }
+  if (action === "return-drill") {
+    clearInvite();
+    render();
+    return;
+  }
   if (state?.ends && !state.finished && Date.now() >= state.ends) {
     finish(true);
     return;
   }
-  if (action === "start") start(control.dataset.section, control.hasAttribute("data-timed"));
+  if (action === "start") {
+    if (invite && state && !confirm("Start a new drill and replace the saved one?")) return;
+    clearInvite();
+    start(control.dataset.section, control.hasAttribute("data-timed"));
+  }
   if (action === "select") { state.position = Number(control.dataset.number); save(); run(); root.querySelector("h3").focus(); }
   if (action === "grade") { state.checked[state.position] = true; save(); run(); root.querySelector(".feedback").setAttribute("tabindex", "-1"); root.querySelector(".feedback").focus(); }
   if (action === "submit") {
@@ -252,10 +275,14 @@ root.addEventListener("click", async (event) => {
   finally { control.disabled = false; }
 });
 
+window.addEventListener("hashchange", () => {
+  invite = readInvite();
+  if (data) render();
+});
+
 async function initialize() {
   try {
-    const code = new URLSearchParams(location.hash.slice(1)).get("invite");
-    invite = /^[a-zA-Z0-9_-]{32}$/.test(code || "") ? code : null;
+    invite = readInvite();
     if (preview) {
       const response = await fetch(new URL("./act-prep.json", import.meta.url));
       if (!response.ok) throw new Error("Sample questions could not be loaded.");
@@ -270,4 +297,3 @@ async function initialize() {
 }
 
 void initialize();
-
