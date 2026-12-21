@@ -30,7 +30,7 @@ async function api(path = "", method = "GET", body = {}) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(typeof error?.detail === "string" ? error.detail : "Studybudy could not complete this action.");
+    throw new Error(typeof error?.detail === "string" ? error.detail : "Game and Learn could not complete this action.");
   }
   return response.json();
 }
@@ -79,7 +79,7 @@ function menu() {
     ${data.rooms?.length ? `<ul>${data.rooms.map((room) =>
       `<li><a href="../?card-battle=${encodeURIComponent(room.id)}">Open ${room.owner ? "your" : "invited"} tournament</a>
       ${room.invite ? button("Copy invite", "copy", `data-invite="${escape(room.invite)}"`) : ""}</li>`).join("")}</ul>` : ""}` :
-    preview ? "<p>Try the free sample. The full Studybudy app supports one-time access and online battles.</p>" :
+    preview ? "<p>Try the free sample. The full Game and Learn app supports one-time access and online battles.</p>" :
     !data.signed_in ? '<p><a href="../?act-prep=1" data-act="sign-in">Sign in to unlock the full pack and online battles.</a></p>' :
     data.price == null ? "<p>Try the free sample. Full access will open when pricing is set.</p>" :
     `<p>Unlock the full pack and online battles with one purchase of ${data.price.toLocaleString()} credits.</p>
@@ -97,7 +97,7 @@ function menu() {
         ${button("Timed drill", "start", `data-timed data-section="${name}"`)}</div></article>`).join("")}
         <article><h2>Writing (optional)</h2><p>One essay in 40 minutes. Use the official prompts and scoring examples to practice.</p>
           <a class="button" href="https://www.act.org/content/act/en/products-and-services/the-act/test-preparation/writing-sample-essays.html">Open Writing practice</a></article>
-    </div>${!preview && data.signed_in ? '<p><a href="../?act-import=1">Import an official ACT practice section into Studybudy</a></p>' : ""}`;
+    </div>${!preview && data.signed_in ? '<p><a href="../?act-import=1">Import an official ACT practice section into Game and Learn</a></p>' : ""}`;
 }
 
 function run() {

@@ -137,7 +137,7 @@ async function mount() {
   stylesheet.rel = "stylesheet";
   stylesheet.href = new URL(`./${game.style}.css`, import.meta.url);
   document.head.append(stylesheet);
-  document.title = `${game.title} | Studybudy`;
+  document.title = `${game.title} | Game and Learn`;
   root.innerHTML = `<a class="preview-back" href="./#play">← Back to preview</a>
     <div class="game-shell">
       <div class="game-screen-toolbar"><strong>${game.title}</strong><div class="game-screen-actions">
